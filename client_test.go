@@ -136,3 +136,29 @@ func TestClientTokenLifecycleAndEndpoints(t *testing.T) {
 		t.Fatalf("expected 1 token/refresh call, got %d", tokenRefreshCalls.Load())
 	}
 }
+
+func TestParseTokenBackendAndSelectableTokenStore(t *testing.T) {
+	if got := ParseTokenBackend("mongo"); got != TokenBackendMongo {
+		t.Fatalf("expected TokenBackendMongo for 'mongo', got %q", got)
+	}
+	if got := ParseTokenBackend("MONGODB"); got != TokenBackendMongo {
+		t.Fatalf("expected TokenBackendMongo for 'MONGODB', got %q", got)
+	}
+	if got := ParseTokenBackend("queue"); got != TokenBackendNATS {
+		t.Fatalf("expected TokenBackendNATS for 'queue', got %q", got)
+	}
+	if got := ParseTokenBackend("nats"); got != TokenBackendNATS {
+		t.Fatalf("expected TokenBackendNATS for 'nats', got %q", got)
+	}
+	if got := ParseTokenBackend("memory"); got != TokenBackendMemory {
+		t.Fatalf("expected TokenBackendMemory for 'memory', got %q", got)
+	}
+
+	store, resolved, err := NewSelectableTokenStore(TokenStoreOptions{
+		Backend: TokenBackendMongo,
+	})
+	if err != nil || store == nil || resolved != TokenBackendMemory {
+		t.Fatalf("expected fallback to memory when neither Mongo nor NATS is provided, got resolved=%q err=%v", resolved, err)
+	}
+}
+
