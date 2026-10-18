@@ -6,11 +6,14 @@ Shared Go library wrapping the **GoCardless Bank Account Data API v2** (`https:/
 
 ## Responsibilities
 
-- **Authentication & Token Lifecycle** (`client.go`):
+- **Authentication & Selectable Token Lifecycle** (`client.go`, `nats_kv.go`, `mongo_token.go`):
   - `POST /token/new/` (`secret_id` + `secret_key` → refresh token valid 30d + access token valid 24h)
   - `POST /token/refresh/` (refresh token → new access token valid 24h)
-  - `TokenStore` interface (`MemoryTokenStore` for tests, NATS JetStream KV bucket `finperk-tokens` in production) so `backend-api` and `backend-worker` share tokens without invalidating each other.
-  - Automatic 5-minute safety margin before token expiration and automatic 1x retry on `401 Unauthorized`.
+  - `TokenStore` interface with selectable implementations via `NewSelectableTokenStore` (`ParseTokenBackend`):
+    - **NATS JetStream KV** (`NewNATSTokenStore`, bucket `finperk-tokens`, `GOCARDLESS_TOKEN_STORE=nats`)
+    - **MongoDB** (`NewMongoTokenStore`, collection `gocardless_tokens`, `GOCARDLESS_TOKEN_STORE=mongo`)
+    - **In-Memory** (`NewMemoryTokenStore`, `GOCARDLESS_TOKEN_STORE=memory` or fallback)
+  - Automatic safety margin before token expiration.
 - **Rate Limit Tracking** (`client.go`, `types.go`):
   - Extracts `HTTP_X_RATELIMIT_ACCOUNT_SUCCESS_REMAINING` and `HTTP_X_RATELIMIT_ACCOUNT_SUCCESS_RESET` headers on every account-scoped call (`details`, `balances`, `transactions`).
   - Returns typed `*RateLimitError` on HTTP `429 Too Many Requests` with `ResetSeconds`.
