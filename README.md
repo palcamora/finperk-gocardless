@@ -4,10 +4,11 @@ Shared Go client library for the **GoCardless Bank Account Data API v2** (PSD2 /
 
 ## Features
 
-- **Shared Token Management**: Supports pluggable `TokenStore` (in-memory or NATS JetStream KV `finperk-tokens`) with automatic refresh (`POST /token/refresh/`) and new token acquisition (`POST /token/new/`).
-- **Per-Endpoint Rate Limit Awareness**: Parses `HTTP_X_RATELIMIT_ACCOUNT_SUCCESS_REMAINING` and `HTTP_X_RATELIMIT_ACCOUNT_SUCCESS_RESET` headers on account endpoints and surfaces typed `*RateLimitError` on `429 Too Many Requests`.
+- **Shared Token Management**: Supports selectable `TokenStore` (`nats` JetStream KV `finperk-tokens`, `mongo` collection `gocardless_tokens`, or `memory`) with automatic refresh (`POST /token/refresh/`) and new token acquisition (`POST /token/new/`).
+- **Sandbox & Real API Compatibility (`SANDBOXFINANCE_SFIN0000`)**: Handles string-or-integer fields (`max_access_valid_for_days`, `max_historical_days`) across GoCardless Sandbox and Spanish institutions, and resolves requisitions by either `requisition_id` UUID or callback `reference` (`?ref=`).
+- **Per-Endpoint Rate Limit Awareness**: Parses `HTTP_X_RATELIMIT_ACCOUNT_SUCCESS_REMAINING` and `HTTP_X_RATELIMIT_ACCOUNT_SUCCESS_RESET` headers on account endpoints and surfaces typed `*APIError` on `429 Too Many Requests`.
 - **Exact Monetary Parsing**: `ParseAmountToCents("-25.50")` converts decimal strings directly into `int64` cents (`-2550`) without floating-point rounding bugs.
-- **Pending Transaction Hashing**: `DeterministicPendingID(...)` computes stable `pend_<sha256>` identifiers for pending bank movements that do not yet have a bank `transactionId`.
+- **Pending Transaction Hashing**: `DeterministicPendingID(...)` computes stable `pending_<sha256>` identifiers for pending bank movements that do not yet have a bank `transactionId`.
 
 ## Package Structure
 
