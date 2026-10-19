@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -284,15 +285,33 @@ func (c *Client) do(ctx context.Context, method, path string, reqBody, respBody 
 
 func (c *Client) doRaw(ctx context.Context, method, path string, reqBody, respBody any, authenticated bool) (RateLimitHeaders, error) {
 	var bodyReader io.Reader
+	var reqBodyStr string
 	if reqBody != nil {
 		buf, err := json.Marshal(reqBody)
 		if err != nil {
 			return RateLimitHeaders{}, fmt.Errorf("gocardless: marshal request: %w", err)
 		}
 		bodyReader = bytes.NewReader(buf)
+		if slog.Default().Enabled(ctx, slog.LevelDebug) {
+			if strings.Contains(path, "/token/new") {
+				reqBodyStr = `{"secret_id":"[REDACTED]","secret_key":"[REDACTED]"}`
+			} else if strings.Contains(path, "/token/refresh") {
+				reqBodyStr = `{"refresh":"[REDACTED]"}`
+			} else {
+				reqBodyStr = string(buf)
+			}
+		}
 	}
 
 	fullURL := c.baseURL + path
+	if slog.Default().Enabled(ctx, slog.LevelDebug) {
+		slog.Debug("gocardless api request",
+			"method", method,
+			"url", fullURL,
+			"body", reqBodyStr,
+		)
+	}
+
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
 	if err != nil {
 		return RateLimitHeaders{}, fmt.Errorf("gocardless: build request: %w", err)
@@ -310,6 +329,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, reqBody, respBo
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
+	start := time.Now()
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return RateLimitHeaders{}, fmt.Errorf("gocardless: execute request: %w", err)
@@ -320,6 +340,20 @@ func (c *Client) doRaw(ctx context.Context, method, path string, reqBody, respBo
 	rawBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return rateLimits, fmt.Errorf("gocardless: read response body: %w", err)
+	}
+
+	if slog.Default().Enabled(ctx, slog.LevelDebug) {
+		respBodyStr := string(rawBytes)
+		if strings.Contains(path, "/token/") {
+			respBodyStr = `{"access":"[REDACTED]","refresh":"[REDACTED]"}`
+		}
+		slog.Debug("gocardless api response",
+			"method", method,
+			"url", fullURL,
+			"status", resp.StatusCode,
+			"duration_ms", time.Since(start).Milliseconds(),
+			"body", respBodyStr,
+		)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
