@@ -18,14 +18,26 @@ func (c *Client) CreateRequisition(ctx context.Context, req RequisitionRequest) 
 }
 
 // GetRequisition retrieves requisition details including the linked accounts[] array.
+// If requisitionID is a callback reference (?ref=...) rather than the requisition UUID,
+// it falls back to searching recent requisitions by Reference.
 func (c *Client) GetRequisition(ctx context.Context, requisitionID string) (*Requisition, RateLimitHeaders, error) {
 	path := fmt.Sprintf("/requisitions/%s/", url.PathEscape(requisitionID))
 	var requisition Requisition
 	rl, err := c.do(ctx, http.MethodGet, path, nil, &requisition)
-	if err != nil {
-		return nil, rl, err
+	if err == nil {
+		return &requisition, rl, nil
 	}
-	return &requisition, rl, nil
+
+	var listResp RequisitionsListResponse
+	if listRL, listErr := c.do(ctx, http.MethodGet, "/requisitions/?limit=50", nil, &listResp); listErr == nil {
+		for i := range listResp.Results {
+			r := &listResp.Results[i]
+			if r.ID == requisitionID || (r.Reference != "" && r.Reference == requisitionID) {
+				return r, listRL, nil
+			}
+		}
+	}
+	return nil, rl, err
 }
 
 // DeleteRequisition revokes and deletes a requisition in GoCardless.

@@ -3,6 +3,7 @@ package gocardless
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -63,6 +64,38 @@ func ExtractRateLimitHeaders(h http.Header) RateLimitHeaders {
 	}
 }
 
+func parseFlexInt(raw json.RawMessage, fallback int) int {
+	if len(raw) == 0 {
+		return fallback
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return n
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		if parsed, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
+func parseFlexString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return strconv.Itoa(n)
+	}
+	return ""
+}
+
 // Institution represents a bank supported by GoCardless.
 type Institution struct {
 	ID                   string   `json:"id"`
@@ -72,6 +105,31 @@ type Institution struct {
 	Countries            []string `json:"countries"`
 	Logo                 string   `json:"logo"`
 	MaxAccessValidDays   int      `json:"max_access_valid_for_days"`
+}
+
+// UnmarshalJSON decodes an Institution while tolerating string or integer representations
+// of max_access_valid_for_days and transaction_total_days from GoCardless API v2.
+func (i *Institution) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ID                   string          `json:"id"`
+		Name                 string          `json:"name"`
+		BIC                  string          `json:"bic"`
+		TransactionTotalDays json.RawMessage `json:"transaction_total_days"`
+		Countries            []string        `json:"countries"`
+		Logo                 string          `json:"logo"`
+		MaxAccessValidDays   json.RawMessage `json:"max_access_valid_for_days"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	i.ID = raw.ID
+	i.Name = raw.Name
+	i.BIC = raw.BIC
+	i.TransactionTotalDays = parseFlexString(raw.TransactionTotalDays)
+	i.Countries = raw.Countries
+	i.Logo = raw.Logo
+	i.MaxAccessValidDays = parseFlexInt(raw.MaxAccessValidDays, 90)
+	return nil
 }
 
 // AgreementRequest represents the payload to create an end-user agreement.
@@ -91,6 +149,31 @@ type Agreement struct {
 	AccessValidForDays int      `json:"access_valid_for_days"`
 	AccessScope        []string `json:"access_scope"`
 	Accepted           string   `json:"accepted,omitempty"`
+}
+
+// UnmarshalJSON decodes an Agreement while tolerating string or integer representations
+// of max_historical_days and access_valid_for_days from GoCardless API v2.
+func (a *Agreement) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ID                 string          `json:"id"`
+		Created            string          `json:"created"`
+		InstitutionID      string          `json:"institution_id"`
+		MaxHistoricalDays  json.RawMessage `json:"max_historical_days"`
+		AccessValidForDays json.RawMessage `json:"access_valid_for_days"`
+		AccessScope        []string        `json:"access_scope"`
+		Accepted           string          `json:"accepted"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	a.ID = raw.ID
+	a.Created = raw.Created
+	a.InstitutionID = raw.InstitutionID
+	a.MaxHistoricalDays = parseFlexInt(raw.MaxHistoricalDays, 90)
+	a.AccessValidForDays = parseFlexInt(raw.AccessValidForDays, 90)
+	a.AccessScope = raw.AccessScope
+	a.Accepted = raw.Accepted
+	return nil
 }
 
 // RequisitionRequest represents the payload to create a bank connection link.
@@ -113,6 +196,11 @@ type Requisition struct {
 	Reference     string   `json:"reference"`
 	Accounts      []string `json:"accounts"`
 	Link          string   `json:"link"`
+}
+
+// RequisitionsListResponse wraps paginated requisitions returned by GET /requisitions/.
+type RequisitionsListResponse struct {
+	Results []Requisition `json:"results"`
 }
 
 // AccountMetadata represents top-level metadata returned by GET /accounts/{id}/.
